@@ -318,6 +318,14 @@ public class SkyForge extends JavaPlugin implements Listener {
         if (List.of("setnpc", "setcase", "delcase", "givecase", "kantik", "setspawn", "vanish", "rank", "items", "money", "npc").contains(c) && !admin) {
             p.sendMessage("§cТолько для админа"); return true;
         }
+        if (c.equals("delnpc")) {
+            if (!admin) { p.sendMessage("§cТолько для админа"); return true; }
+            int count = 0;
+            for (Entity x : p.getNearbyEntities(3, 3, 3))
+                if (x.getPersistentDataContainer().has(npcKey, PersistentDataType.STRING)) { x.remove(); count++; }
+            p.sendMessage("§aУдалено NPC: " + count);
+            return true;
+        }
         if (c.equals("setnpc")) c = "npc";
         if (c.equals("npc") && !admin) return true;
         if (ranks.command(p, c, a) || extras.command(p, c, a) || events.command(p, c, a)) return true;

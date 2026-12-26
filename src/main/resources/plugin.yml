@@ -62,3 +62,4 @@ commands:
   delcase: {}
   givecase: {}
   case: {}
+  delnpc: {}
