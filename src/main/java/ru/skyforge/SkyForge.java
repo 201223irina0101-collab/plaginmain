@@ -25,6 +25,7 @@ import org.bukkit.potion.PotionEffectType;
 public class SkyForge extends JavaPlugin implements Listener {
     Extras extras;
     private Events events;
+    private Items items;
     private Ranks ranks;
     private final Map<UUID, org.bukkit.permissions.PermissionAttachment> admins = new HashMap<>();
     private File file;
@@ -34,13 +35,13 @@ public class SkyForge extends JavaPlugin implements Listener {
     private final Set<UUID> vanished = new HashSet<>();
     private final Map<String, Long> cooldown = new HashMap<>();
     static final String[] RANKS = {"player", "villager", "titan", "knight", "killer", "magister", "imperator", "dragon"};
-    private static final String[] COLORS = {"§7", "§a", "§e", "§b", "§c", "§6", "§4", "§d"};
+    static final String[] COLORS = {"§7", "§a", "§e", "§b", "§c", "§6", "§4", "§d"};
     static final int[] PRICES = {0, 20, 40, 60, 80, 120, 180, 250};
-    private static final String[] LABELS = {"", "Villager", "TITAN", "Knight", "Killer", "MAGISTER", "IMPERATOR", "DRAGON"};
+    private static final String[] LABELS = {"Игрок", "Villager", "TITAN", "Knight", "Killer", "MAGISTER", "IMPERATOR", "DRAGON"};
 
     void prefix(Player p) {
         int r = data.getInt("rank." + p.getUniqueId());
-        String n = r > 0 ? COLORS[r] + "[" + LABELS[r] + "] §f" + data.getString("nick." + p.getUniqueId(), p.getName()) : data.getString("nick." + p.getUniqueId(), p.getName());
+        String n = r > 0 ? COLORS[r] + "[" + LABELS[r] + "] §f" + data.getString("nick." + p.getUniqueId(), p.getName()) : "§7[Игрок] §f" + p.getName();
         String clan = events.clanOf(p.getUniqueId());
         if (clan != null) n = "§b<" + clan + "> §r" + n;
         boolean adm = data.getBoolean("admin." + p.getUniqueId());
@@ -86,12 +87,15 @@ public class SkyForge extends JavaPlugin implements Listener {
         file = new File(getDataFolder(), "data.yml");
         data = YamlConfiguration.loadConfiguration(file);
         itemKey = new NamespacedKey(this, "item");
+        items = new Items(this);
+        getServer().getPluginManager().registerEvents(items, this);
         npcKey = new NamespacedKey(this, "npc");
         getServer().getPluginManager().registerEvents(this, this);
         extras = new Extras(this);
         getServer().getPluginManager().registerEvents(extras, this);
         events = new Events(this);
         getServer().getPluginManager().registerEvents(events, this);
+        getServer().getPluginManager().registerEvents(new Board(this, events), this);
         ranks = new Ranks(this);
         getServer().getPluginManager().registerEvents(ranks, this);
         Bukkit.getScheduler().runTaskTimer(this, this::spheres, 20, 40);
@@ -125,29 +129,7 @@ public class SkyForge extends JavaPlugin implements Listener {
         p.getInventory().addItem(i).values().forEach(x -> p.getWorld().dropItem(p.getLocation(), x));
     }
 
-    ItemStack custom(String id) {
-        Material m; String name;
-        switch (id) {
-            case "speed" -> { m = Material.HEART_OF_THE_SEA; name = "§bСфера ветра"; }
-            case "power" -> { m = Material.MAGMA_CREAM; name = "§cСфера ярости"; }
-            case "life" -> { m = Material.SLIME_BALL; name = "§aСфера жизни"; }
-            case "guard" -> { m = Material.ENDER_EYE; name = "§9Сфера стража"; }
-            case "drill" -> { m = Material.NETHERITE_PICKAXE; name = "§6Бур 3x3"; }
-            case "pick" -> { m = Material.NETHERITE_PICKAXE; name = "§dКирка шахтёра X"; }
-            case "pvpwand" -> { m = Material.GOLDEN_HOE; name = "§cМотыга PvP-зон"; }
-            case "wand" -> { m = Material.GOLDEN_SHOVEL; name = "§eЛопата региона"; }
-            case "blade" -> { m = Material.NETHERITE_SWORD; name = "§4Клинок кузни"; }
-            default -> { return null; }
-        }
-        ItemStack i = new ItemStack(m);
-        ItemMeta meta = i.getItemMeta();
-        meta.setDisplayName(name);
-        meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, id);
-        i.setItemMeta(meta);
-        if (id.equals("pick")) { i.addUnsafeEnchantment(Enchantment.EFFICIENCY, 10); i.addUnsafeEnchantment(Enchantment.UNBREAKING, 5); }
-        if (id.equals("blade")) i.addUnsafeEnchantment(Enchantment.SHARPNESS, 7);
-        return i;
-    }
+    ItemStack custom(String id) { return items.make(id); }
     String idOf(ItemStack i) {
         if (i == null || !i.hasItemMeta()) return "";
         return i.getItemMeta().getPersistentDataContainer().getOrDefault(itemKey, PersistentDataType.STRING, "");
@@ -172,7 +154,8 @@ public class SkyForge extends JavaPlugin implements Listener {
         i.setItemMeta(m);
         return i;
     }
-    private void openShop(Player p) {
+    private void openShop(Player p) { items.openShop(p); }
+    void openResources(Player p) {
         Menu m = new Menu("shop", "Магазин");
         for (int i = 0; i < shop.size(); i++) {
             Goods g = shop.get(i);
@@ -180,6 +163,62 @@ public class SkyForge extends JavaPlugin implements Listener {
         }
         p.openInventory(m.inv);
     }
+    private final Map<UUID, Long> tables = new HashMap<>();
+    private void openJackpot(Player p, long max) {
+        tables.put(p.getUniqueId(), max);
+        Menu m = new Menu("jackpot", "Казино до " + max / 1_000_000 + " млн");
+        List<String> bets = data.getStringList("jp." + max);
+        long bank = 0;
+        for (int i = 0; i < bets.size(); i++) {
+            String[] x = bets.get(i).split(":");
+            bank += Long.parseLong(x[1]);
+            ItemStack head = new ItemStack(Material.PLAYER_HEAD);
+            var skull = (org.bukkit.inventory.meta.SkullMeta) head.getItemMeta();
+            skull.setOwningPlayer(Bukkit.getOfflinePlayer(UUID.fromString(x[0])));
+            skull.setLore(List.of("§eСтавка: " + x[1]));
+            head.setItemMeta(skull);
+            m.inv.setItem(19 + i + (i >= 7 ? 2 : 0), head);
+        }
+        ItemStack info = new ItemStack(Material.GOLD_BLOCK);
+        ItemMeta meta = info.getItemMeta();
+        meta.setDisplayName("§6Информация");
+        meta.setLore(List.of("§fБанк: §e" + bank, "§fДо розыгрыша: §e" + (10 - bets.size()) + " ставок", "§f/bet от 1000 до " + max));
+        info.setItemMeta(meta);
+        m.inv.setItem(4, info);
+        p.openInventory(m.inv);
+    }
+
+    private static final String[] INFO = {
+        "§7[Игрок] §f/kit player. Лоты 3, регионы 2, дома 1",
+        "§a[Villager] §f/kit villager. Лоты 5, приваты 4, дома 2",
+        "§e[TITAN] §f/kit titan, /feed. Лоты 7, приваты 4, дома 4",
+        "§b[Knight] §f/kit knight, /ignore, /clear. Лоты 9, приваты 8, дома 6",
+        "§c[Killer] §f/kit killer, /repair, /near, /time. Лоты 14, приваты 16, дома 12",
+        "§6[MAGISTER] §f/kit magister, /nick, /repair all, /heal, /tptoggle. Лоты 22, приваты 48, дома 32",
+        "§4[IMPERATOR] §f/kit imperator, /lightning. Лоты 36, приваты 60, дома 48",
+        "§d[DRAGON] §f/kit dragon, /fly, /grant. Лоты 80, приваты 120, дома 100"};
+    private ItemStack donateItem(int r, boolean own) {
+        Material[] icons = {Material.LEATHER_CHESTPLATE, Material.EMERALD, Material.GOLD_INGOT, Material.IRON_SWORD,
+            Material.DIAMOND_SWORD, Material.ENCHANTED_BOOK, Material.NETHERITE_INGOT, Material.DRAGON_HEAD};
+        ItemStack i = new ItemStack(icons[r]);
+        ItemMeta m = i.getItemMeta();
+        String[] parts = INFO[r].split(" §f", 2);
+        m.setDisplayName(own ? "§fТвой донат: " + parts[0] : parts[0]);
+        List<String> lore = new ArrayList<>();
+        for (String x : parts[1].split("(?<=[.,]) ")) lore.add("§f" + x);
+        if (r > 0) lore.add("§eЦена: " + PRICES[r] + " руб.");
+        m.setLore(lore);
+        i.setItemMeta(m);
+        return i;
+    }
+    private void openDonate(Player p) {
+        Menu m = new Menu("donate", "Донаты");
+        int mine = data.getInt("rank." + p.getUniqueId());
+        m.inv.setItem(13, donateItem(mine, true));
+        for (int r = 1; r <= 7; r++) m.inv.setItem(27 + r, donateItem(r, false));
+        p.openInventory(m.inv);
+    }
+
     private void openAh(Player p) { openAh(p, 0); }
     private void openAh(Player p, int page) {
         Menu m = new Menu("ah", "Аукцион");
@@ -249,6 +288,8 @@ public class SkyForge extends JavaPlugin implements Listener {
         if (e.getHand() != EquipmentSlot.HAND) return;
         if (t.equals("shop")) openShop(e.getPlayer());
         else if (t.equals("ah")) openAh(e.getPlayer());
+        else if (t.equals("casino1")) openJackpot(e.getPlayer(), 1_000_000);
+        else if (t.equals("casino10")) openJackpot(e.getPlayer(), 10_000_000);
         else if (t.equals("buyer")) events.openBuyer(e.getPlayer());
         else if (t.equals("killer")) extras.openBounty(e.getPlayer());
         else if (t.equals("quest")) extras.show(e.getPlayer());
@@ -265,7 +306,7 @@ public class SkyForge extends JavaPlugin implements Listener {
         boolean alongX = Math.abs(p.getLocation().getDirection().getX()) > Math.abs(p.getLocation().getDirection().getZ());
         for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) {
             Block x = e.getBlock().getRelative(flat || !alongX ? a : 0, flat ? 0 : b, flat ? b : alongX ? a : 0);
-            if (!x.equals(e.getBlock()) && extras.canBuild(p, x) && !x.getLocation().equals(data.getLocation("case")) && x.getType().getHardness() >= 0 && x.isPreferredTool(tool)) x.breakNaturally(tool);
+            if (!x.equals(e.getBlock()) && extras.canBuild(p, x) && !extras.isCase(x) && x.getType().getHardness() >= 0 && x.isPreferredTool(tool)) x.breakNaturally(tool);
         }
     }
 
@@ -274,14 +315,14 @@ public class SkyForge extends JavaPlugin implements Listener {
         UUID u = p.getUniqueId();
         String c = cmd.getName();
         boolean admin = p.hasPermission("skyforge.admin");
-        if (List.of("setnpc", "setcase", "kantik", "setspawn", "vanish", "rank", "items", "money", "npc").contains(c) && !admin) {
+        if (List.of("setnpc", "setcase", "delcase", "givecase", "kantik", "setspawn", "vanish", "rank", "items", "money", "npc").contains(c) && !admin) {
             p.sendMessage("§cТолько для админа"); return true;
         }
         if (c.equals("setnpc")) c = "npc";
         if (c.equals("npc") && !admin) return true;
         if (ranks.command(p, c, a) || extras.command(p, c, a) || events.command(p, c, a)) return true;
         switch (c) {
-            case "help" -> p.sendMessage("§6/spawn /rtp /sethome /home /tpa /tpaccept /tpdeny /balance /pay /shop /ah [sell цена] /casino /kit /donate /dshop /bounty /rgg /rg /quest /clan /sell /fly /heal /feed" + (admin ? "\n§cАдмин: /setspawn /vanish /rank /items /money /pvpzone /kantik /setcase /npc" : ""));
+            case "help" -> p.sendMessage("§6/spawn /rtp /sethome /home /tpa /tpaccept /tpdeny /balance /pay /shop /ah [sell цена] /casino /bet /kit /donate /dshop /bounty /rgg /rg /quest /clan /sell /fly /heal /feed" + (admin ? "\n§cАдмин: /setspawn /vanish /rank /items /money /pvpzone /kantik /setcase /npc" : ""));
             case "spawn" -> p.teleport(data.getLocation("spawn", p.getWorld().getSpawnLocation()));
             case "setspawn" -> { data.set("spawn", p.getLocation()); save(); p.sendMessage("§aСпавн задан"); }
             case "rtp" -> {
@@ -311,16 +352,7 @@ public class SkyForge extends JavaPlugin implements Listener {
                 if (t == null || t == p || n < 0) p.sendMessage("§c/pay <игрок> <сумма>");
                 else if (take(p, n)) { add(t.getUniqueId(), n); t.sendMessage("§aПолучено: " + n); }
             }
-            case "donate" -> {
-                p.sendMessage("§a[Villager] §f/kit villager. Лоты 5, приваты 4, дома 2. Цена: " + PRICES[1] + " руб.");
-                p.sendMessage("§e[TITAN] §f/kit titan, /feed. Лоты 7, приваты 4, дома 4. Цена: " + PRICES[2] + " руб.");
-                p.sendMessage("§b[Knight] §f/kit knight, /ignore, /clear. Лоты 9, приваты 8, дома 6. Цена: " + PRICES[3] + " руб.");
-                p.sendMessage("§c[Killer] §f/kit killer, /repair, /near, /time. Лоты 14, приваты 16, дома 12. Цена: " + PRICES[4] + " руб.");
-                p.sendMessage("§6[MAGISTER] §f/kit magister, /nick, /repair all, /heal, /tptoggle. Лоты 22, приваты 48, дома 32. Цена: " + PRICES[5] + " руб.");
-                p.sendMessage("§4[IMPERATOR] §f/kit imperator, /lightning. Лоты 36, приваты 60, дома 48. Цена: " + PRICES[6] + " руб.");
-                p.sendMessage("§d[DRAGON] §f/kit dragon, /fly, /grant. Лоты 80, приваты 120, дома 100. Цена: " + PRICES[7] + " руб.");
-                p.sendMessage("§7Каждый донат включает возможности предыдущих");
-            }
+            case "donate" -> openDonate(p);
             case "admin" -> {
                 Player t = a.length > 0 ? Bukkit.getPlayerExact(a[0]) : null;
                 if (!p.isOp() || t == null) { p.sendMessage("§cТолько для оператора: /admin <ник>"); break; }
@@ -329,6 +361,31 @@ public class SkyForge extends JavaPlugin implements Listener {
                 save();
                 prefix(t);
                 p.sendMessage("§aАдмин " + t.getName() + ": " + (on ? "выдан" : "снят"));
+            }
+            case "bet" -> {
+                long max = tables.getOrDefault(u, 1_000_000L), n = a.length > 0 ? num(a[0]) : -1;
+                if (n < 1000 || n > max) { p.sendMessage("§e/bet <от 1000 до " + max + ">"); break; }
+                if (!take(p, n)) break;
+                String k = "jp." + max;
+                List<String> bets = data.getStringList(k);
+                bets.add(u + ":" + n);
+                if (bets.size() < 10) {
+                    data.set(k, bets);
+                    save();
+                    p.sendMessage("§aСтавка принята. До розыгрыша ещё " + (10 - bets.size()));
+                    break;
+                }
+                long bank = bets.stream().mapToLong(x -> Long.parseLong(x.split(":")[1])).sum();
+                long roll = ThreadLocalRandom.current().nextLong(bank);
+                for (String x : bets) {
+                    roll -= Long.parseLong(x.split(":")[1]);
+                    if (roll >= 0) continue;
+                    UUID win = UUID.fromString(x.split(":")[0]);
+                    data.set(k, null);
+                    add(win, bank);
+                    Bukkit.broadcastMessage("§6Казино: " + Bukkit.getOfflinePlayer(win).getName() + " выиграл " + bank);
+                    break;
+                }
             }
             case "shop" -> openShop(p);
             case "ah" -> {
@@ -349,9 +406,11 @@ public class SkyForge extends JavaPlugin implements Listener {
             }
             case "casino" -> {
                 long n = a.length > 0 ? num(a[0]) : -1;
-                if (n < 0) p.sendMessage("§c/casino <ставка игровых монет>");
+                if (n < 1000 || n > 10_000_000) p.sendMessage("§c/casino <от 1000 до 10000000>");
                 else if (take(p, n)) {
-                    boolean win = ThreadLocalRandom.current().nextInt(100) < 45;
+                    int chance = n < 10_000 ? 45 : n < 100_000 ? 35 : n < 1_000_000 ? 25 : 15;
+                    p.sendMessage("§7Шанс: " + chance + "%");
+                    boolean win = ThreadLocalRandom.current().nextInt(100) < chance;
                     if (win) add(u, n * 2);
                     p.sendMessage(win ? "§aВыигрыш: " + n * 2 : "§cПроигрыш");
                 }
@@ -370,7 +429,7 @@ public class SkyForge extends JavaPlugin implements Listener {
             }
             case "items" -> {
                 ItemStack i = a.length > 0 ? custom(a[0]) : null;
-                if (i == null) p.sendMessage("§e/items speed|power|life|guard|drill|pick|blade");
+                if (i == null) p.sendMessage("§e/items speed|power|life|guard|" + String.join("|", Items.SALE) + "");
                 else give(p, i);
             }
             case "money" -> {
@@ -381,7 +440,7 @@ public class SkyForge extends JavaPlugin implements Listener {
             }
             case "npc" -> {
                 String t = a.length > 0 ? a[0] : "";
-                if (!List.of("shop", "ah", "casino", "killer", "quest", "buyer").contains(t)) { p.sendMessage("§c/npc shop|ah|casino|killer|quest|buyer"); break; }
+                if (!List.of("shop", "ah", "casino", "killer", "quest", "buyer", "casino1", "casino10").contains(t)) { p.sendMessage("§c/npc shop|ah|casino|killer|quest|buyer|casino1|casino10"); break; }
                 Villager v = p.getWorld().spawn(p.getLocation(), Villager.class);
                 v.setAI(false);
                 v.setRemoveWhenFarAway(false);

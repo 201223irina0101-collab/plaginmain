@@ -84,10 +84,38 @@ class Extras implements Listener {
             case "rg" -> region(p, sub, a);
             case "pvpzone" -> pvpZone(p, sub, a, admin);
             case "setcase" -> {
-                Block b = p.getTargetBlockExact(5);
-                if (!admin || b == null) p.sendMessage("§cАдмин: смотри на блок и пиши /setcase");
-                else { set("case", b.getLocation()); p.sendMessage("§aКейс установлен"); }
+                if (!admin) { p.sendMessage("§cТолько для админа"); return true; }
+                var dir = p.getLocation().getDirection().setY(0).normalize().multiply(2);
+                Block b = p.getLocation().add(dir).getBlock();
+                if (!b.getType().isAir()) b = b.getRelative(0, 1, 0);
+                if (!b.getType().isAir()) { p.sendMessage("§cВстань там, где перед тобой есть свободное место"); return true; }
+                b.setType(Material.PURPLE_SHULKER_BOX);
+                ArmorStand name = p.getWorld().spawn(b.getLocation().add(.5, 1.1, .5), ArmorStand.class, s -> {
+                    s.setInvisible(true);
+                    s.setMarker(true);
+                    s.setGravity(false);
+                    s.setCustomName("§d§lКЕЙС §7(ПКМ)");
+                    s.setCustomNameVisible(true);
+                });
+                set("cases." + caseId(b), name.getUniqueId().toString());
+                p.sendMessage("§aКейс установлен");
             }
+            case "delcase" -> {
+                Block b = p.getTargetBlockExact(5);
+                if (!admin || b == null || !isCase(b)) { p.sendMessage("§cАдмин: смотри на кейс"); return true; }
+                Entity name = Bukkit.getEntity(UUID.fromString(pl.data.getString("cases." + caseId(b))));
+                if (name != null) name.remove();
+                set("cases." + caseId(b), null);
+                b.setType(Material.AIR);
+                p.sendMessage("§aКейс удалён");
+            }
+            case "givecase" -> {
+                Player t = a.length > 1 ? Bukkit.getPlayerExact(a[0]) : null;
+                long n = a.length > 1 ? SkyForge.num(a[1]) : -1;
+                if (!admin || t == null || n < 0) p.sendMessage("§cАдмин: /givecase <ник> <число>");
+                else set("keys." + t.getUniqueId(), pl.data.getInt("keys." + t.getUniqueId()) + n);
+            }
+            case "case" -> p.sendMessage("§dТвоих кейсов: " + pl.data.getInt("keys." + u) + ". Открыть: ПКМ по кейсу на спавне");
             case "quest" -> quest(p, sub, a, admin);
             default -> { return false; }
         }
@@ -139,6 +167,9 @@ class Extras implements Listener {
         if (d instanceof Player attacker && attacker != victim
             && (safe(victim.getLocation()) || safe(attacker.getLocation()))) e.setCancelled(true);
     }
+
+    private String caseId(Block b) { return b.getWorld().getName() + "_" + b.getX() + "_" + b.getY() + "_" + b.getZ(); }
+    boolean isCase(Block b) { return pl.data.contains("cases." + caseId(b)); }
 
     // Регионы
     String regionAt(Location l) {
@@ -201,14 +232,13 @@ class Extras implements Listener {
         } else p.sendMessage("§cНет такого твоего региона или игрока");
     }
     @EventHandler(priority = EventPriority.LOW) public void onBreak(BlockBreakEvent e) {
-        boolean isCase = e.getBlock().getLocation().equals(pl.data.getLocation("case"));
-        if ((isCase && !e.getPlayer().hasPermission("skyforge.admin")) || !canBuild(e.getPlayer(), e.getBlock())) e.setCancelled(true);
+        if (isCase(e.getBlock()) || !canBuild(e.getPlayer(), e.getBlock())) e.setCancelled(true);
     }
     @EventHandler public void onPlace(BlockPlaceEvent e) { if (!canBuild(e.getPlayer(), e.getBlock())) e.setCancelled(true); }
     @EventHandler public void onEmpty(PlayerBucketEmptyEvent e) { if (!canBuild(e.getPlayer(), e.getBlock())) e.setCancelled(true); }
     @EventHandler public void onFill(PlayerBucketFillEvent e) { if (!canBuild(e.getPlayer(), e.getBlock())) e.setCancelled(true); }
-    @EventHandler public void onBoom(EntityExplodeEvent e) { e.blockList().removeIf(b -> regionAt(b.getLocation()) != null); }
-    @EventHandler public void onBoom2(BlockExplodeEvent e) { e.blockList().removeIf(b -> regionAt(b.getLocation()) != null); }
+    @EventHandler public void onBoom(EntityExplodeEvent e) { e.blockList().removeIf(b -> isCase(b) || regionAt(b.getLocation()) != null); }
+    @EventHandler public void onBoom2(BlockExplodeEvent e) { e.blockList().removeIf(b -> isCase(b) || regionAt(b.getLocation()) != null); }
 
     @EventHandler public void interact(PlayerInteractEvent e) {
         Player p = e.getPlayer();
@@ -220,10 +250,28 @@ class Extras implements Listener {
             boolean first = e.getAction() == Action.LEFT_CLICK_BLOCK;
             (first ? pos1 : pos2).put(p.getUniqueId(), b.getLocation());
             p.sendMessage("§eТочка " + (first ? 1 : 2) + " выбрана");
-        } else if (e.getAction() == Action.RIGHT_CLICK_BLOCK && b.getLocation().equals(pl.data.getLocation("case"))) {
+        } else if (e.getAction() == Action.RIGHT_CLICK_BLOCK && isCase(b)) {
             e.setCancelled(true);
-            if (e.getHand() == EquipmentSlot.HAND) openCase(p);
+            if (e.getHand() == EquipmentSlot.HAND) caseMenu(p);
         } else if (e.getAction() == Action.RIGHT_CLICK_BLOCK && b.getType().isInteractable() && !canBuild(p, b)) e.setCancelled(true);
+    }
+    private void caseMenu(Player p) {
+        var m = new SkyForge.Menu("case", "Кейс");
+        ItemStack i = new ItemStack(Material.PURPLE_SHULKER_BOX);
+        var meta = i.getItemMeta();
+        meta.setDisplayName("§dТвоих кейсов: " + pl.data.getInt("keys." + p.getUniqueId()));
+        meta.setLore(List.of("§eНажми, чтобы открыть один"));
+        i.setItemMeta(meta);
+        m.inv.setItem(22, i);
+        p.openInventory(m.inv);
+    }
+    @EventHandler public void caseClick(InventoryClickEvent e) {
+        if (!(e.getInventory().getHolder() instanceof SkyForge.Menu m) || !m.type.equals("case")) return;
+        e.setCancelled(true);
+        if (e.getRawSlot() != 22 || e.getClick() != ClickType.LEFT) return;
+        Player p = (Player) e.getWhoClicked();
+        openCase(p);
+        Bukkit.getScheduler().runTask(pl, () -> caseMenu(p));
     }
     private void openCase(Player p) {
         int n = pl.data.getInt("keys." + p.getUniqueId());
@@ -304,11 +352,27 @@ class Extras implements Listener {
         } else show(p);
     }
     void show(Player p) {
-        int id = current(p);
-        if (id == 0) { p.sendMessage("§aВсе квесты пройдены"); return; }
-        String k = "quests." + id + ".";
-        p.sendMessage("§eКвест " + id + ": " + pl.data.getString(k + "type") + " " + pl.data.getString(k + "target")
-            + " " + pl.data.getInt("prog." + p.getUniqueId() + "." + id) + "/" + pl.data.getInt(k + "count"));
+        var m = new SkyForge.Menu("quest", "Квесты");
+        int now = current(p), slot = 0;
+        for (int id : quests()) {
+            if (slot >= 54) break;
+            String k = "quests." + id + ".", type = pl.data.getString(k + "type"), target = pl.data.getString(k + "target");
+            boolean done = now == 0 || id < now, locked = now != 0 && id > now;
+            Material icon = Material.matchMaterial(type.equals("kill") ? target + "_SPAWN_EGG" : target);
+            if (icon == null || !icon.isItem()) icon = Material.IRON_SWORD;
+            ItemStack item = new ItemStack(locked ? Material.BARRIER : done ? Material.LIME_DYE : icon);
+            var meta = item.getItemMeta();
+            meta.setDisplayName("§eКвест " + id + (done ? " §a(выполнен)" : locked ? " §c(закрыт)" : ""));
+            List<String> lore = new ArrayList<>();
+            lore.add("§f" + (type.equals("kill") ? "Убить " : type.equals("craft") ? "Скрафтить " : "Сломать ") + target);
+            lore.add("§7Прогресс: " + (done ? pl.data.getInt(k + "count") : pl.data.getInt("prog." + p.getUniqueId() + "." + id)) + "/" + pl.data.getInt(k + "count"));
+            for (Object o : pl.data.getList(k + "reward", List.of()))
+                if (o instanceof ItemStack r && lore.size() < 12) lore.add("§aНаграда: " + r.getType() + " x" + r.getAmount());
+            meta.setLore(lore);
+            item.setItemMeta(meta);
+            m.inv.setItem(slot++, item);
+        }
+        p.openInventory(m.inv);
     }
     private void progress(Player p, String type, String target, int amount) {
         int id = current(p);

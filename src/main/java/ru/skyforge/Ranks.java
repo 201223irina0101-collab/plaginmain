@@ -11,7 +11,7 @@ import org.bukkit.inventory.meta.BookMeta;
 
 class Ranks implements Listener {
     static final int[] HOMES = {1, 2, 4, 6, 12, 32, 48, 100};
-    static final int[] REGIONS = {1, 4, 4, 8, 16, 48, 60, 120};
+    static final int[] REGIONS = {2, 4, 4, 8, 16, 48, 60, 120};
     static final int[] AUCTION = {3, 5, 7, 9, 14, 22, 36, 80};
     private final SkyForge pl;
     private final Map<UUID, Long> mutes = new ConcurrentHashMap<>();

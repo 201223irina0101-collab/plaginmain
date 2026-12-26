@@ -58,3 +58,7 @@ commands:
   ban: {}
   unban: {}
   admin: {}
+  bet: {}
+  delcase: {}
+  givecase: {}
+  case: {}
