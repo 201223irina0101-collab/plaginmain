@@ -25,6 +25,7 @@ import org.bukkit.potion.PotionEffectType;
 public class SkyForge extends JavaPlugin implements Listener {
     Extras extras;
     private Events events;
+    Features features;
     private Items items;
     private Ranks ranks;
     private final Map<UUID, org.bukkit.permissions.PermissionAttachment> admins = new HashMap<>();
@@ -95,6 +96,8 @@ public class SkyForge extends JavaPlugin implements Listener {
         getServer().getPluginManager().registerEvents(extras, this);
         events = new Events(this);
         getServer().getPluginManager().registerEvents(events, this);
+        features = new Features(this);
+        getServer().getPluginManager().registerEvents(features, this);
         getServer().getPluginManager().registerEvents(new Board(this, events), this);
         ranks = new Ranks(this);
         getServer().getPluginManager().registerEvents(ranks, this);
@@ -328,7 +331,7 @@ public class SkyForge extends JavaPlugin implements Listener {
         }
         if (c.equals("setnpc")) c = "npc";
         if (c.equals("npc") && !admin) return true;
-        if (ranks.command(p, c, a) || extras.command(p, c, a) || events.command(p, c, a)) return true;
+        if (ranks.command(p, c, a) || extras.command(p, c, a) || events.command(p, c, a) || features.command(p, c, a)) return true;
         switch (c) {
             case "help" -> p.sendMessage("§6/spawn /rtp /sethome /home /tpa /tpaccept /tpdeny /balance /pay /shop /ah [sell цена] /casino /bet /kit /donate /dshop /bounty /rgg /rg /quest /clan /sell /fly /heal /feed" + (admin ? "\n§cАдмин: /setspawn /vanish /rank /items /money /pvpzone /kantik /setcase /npc" : ""));
             case "spawn" -> p.teleport(data.getLocation("spawn", p.getWorld().getSpawnLocation()));

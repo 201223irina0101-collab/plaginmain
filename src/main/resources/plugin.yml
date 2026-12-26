@@ -63,3 +63,11 @@ commands:
   givecase: {}
   case: {}
   delnpc: {}
+  setwarp: {}
+  delwarp: {}
+  warp: {}
+  warps: {}
+  settop: {}
+  deltop: {}
+  setmine: {}
+  setmani: {}

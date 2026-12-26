@@ -18,7 +18,7 @@ class Extras implements Listener {
     private static final int[] WEIGHTS = {0, 40, 70, 30, 20, 10, 5, 1};
     private static final int CASE_PRICE = 50;
     private final SkyForge pl;
-    private final Map<UUID, Location> pos1 = new HashMap<>(), pos2 = new HashMap<>();
+    final Map<UUID, Location> pos1 = new HashMap<>(), pos2 = new HashMap<>();
 
     Extras(SkyForge pl) { this.pl = pl; }
 
@@ -183,6 +183,7 @@ class Extras implements Listener {
         return null;
     }
     boolean canBuild(Player p, Block b) {
+        if (pl.features.inMine(b)) return true;
         String id = regionAt(b.getLocation());
         return id == null || p.hasPermission("skyforge.admin")
             || p.getUniqueId().toString().equals(pl.data.getString("rg." + id + ".owner"))

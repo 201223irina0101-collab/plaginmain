@@ -55,16 +55,16 @@ class Board implements Listener {
             }
             t.setPrefix(lines[i]);
         }
-        // админы: префикс и цвет свечения видны и на личной панели
-        Team admin = b.getTeam("sf_admin");
-        if (admin == null) {
-            admin = b.registerNewTeam("sf_admin");
-            admin.setPrefix("§4§l[ADMIN] §r");
-            admin.setColor(ChatColor.RED);
-        }
+        // порядок в табе по названию команды: админ, затем dragon ... игрок
         for (Player x : Bukkit.getOnlinePlayers()) {
-            if (pl.data.getBoolean("admin." + x.getUniqueId())) admin.addEntry(x.getName());
-            else if (admin.hasEntry(x.getName())) admin.removeEntry(x.getName());
+            boolean adm = pl.data.getBoolean("admin." + x.getUniqueId());
+            String name = "r" + (adm ? 0 : 8 - stat("rank", x, 0));
+            Team t = b.getTeam(name);
+            if (t == null) {
+                t = b.registerNewTeam(name);
+                if (adm) { t.setPrefix("§4§l[ADMIN] §r"); t.setColor(ChatColor.RED); }
+            }
+            if (!t.hasEntry(x.getName())) t.addEntry(x.getName());
         }
     }
 
