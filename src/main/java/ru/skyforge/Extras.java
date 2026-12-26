@@ -350,6 +350,16 @@ class Extras implements Listener {
         } else if (admin && sub.equals("remove") && a.length > 1 && keys("quests").contains(a[1])) {
             set("quests." + a[1], null);
             p.sendMessage("§aУдалён");
+        } else if (sub.equals("skip")) {
+            int id = current(p), used = pl.data.getInt("skips." + p.getUniqueId());
+            if (!admin && pl.rank(p) < 6) p.sendMessage("§cСкип доступен от IMPERATOR");
+            else if (!admin && used >= 3) p.sendMessage("§cВсе 3 скипа использованы");
+            else if (id == 0) p.sendMessage("§eВсе квесты пройдены");
+            else {
+                set("done." + p.getUniqueId(), id);
+                if (!admin) set("skips." + p.getUniqueId(), used + 1);
+                p.sendMessage("§aКвест " + id + " пропущен" + (admin ? "" : ", осталось скипов: " + (2 - used)));
+            }
         } else show(p);
     }
     void show(Player p) {

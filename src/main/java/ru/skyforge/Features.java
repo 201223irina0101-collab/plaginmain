@@ -30,20 +30,43 @@ class Features implements Listener {
         String arg = a.length > 0 ? a[0].toLowerCase() : "";
         switch (c) {
             case "setwarp", "delwarp", "warp", "warps" -> warp(p, c, arg, admin);
+            case "holo" -> {
+                String text = ChatColor.translateAlternateColorCodes('&', String.join(" ", a)).replace("|", "\n");
+                if (!admin || text.isBlank()) { p.sendMessage("§cАдмин: /holo <текст>, новая строка через |"); return true; }
+                p.getWorld().spawn(p.getLocation().add(0, 2, 0), TextDisplay.class, d -> {
+                    d.setText(text);
+                    d.setBillboard(Display.Billboard.CENTER);
+                    d.addScoreboardTag("sf_holo");
+                });
+            }
+            case "delholo" -> {
+                if (!admin) { p.sendMessage("§cТолько для админа"); return true; }
+                int n = 0;
+                for (Entity x : p.getNearbyEntities(3, 4, 3))
+                    if (x.getScoreboardTags().contains("sf_holo")) { x.remove(); n++; }
+                p.sendMessage("§aУдалено голограмм: " + n);
+            }
             case "settop", "deltop" -> {
                 if (!admin || !List.of("money", "clans", "time").contains(arg)) { p.sendMessage("§cАдмин: /" + c + " money|clans|time"); return true; }
                 set("top." + arg, c.equals("settop") ? p.getLocation().add(0, 2, 0) : null);
                 holograms();
             }
             case "setmine", "setmani" -> {
-                Location l1 = pl.extras.pos1.get(p.getUniqueId()), l2 = pl.extras.pos2.get(p.getUniqueId());
-                if (!admin || l1 == null || l2 == null || l1.getWorld() != l2.getWorld()) { p.sendMessage("§cАдмин: выдели 2 точки (/rgg), потом /setmine"); return true; }
-                long volume = (Math.abs(l1.getBlockX() - l2.getBlockX()) + 1L) * (Math.abs(l1.getBlockY() - l2.getBlockY()) + 1) * (Math.abs(l1.getBlockZ() - l2.getBlockZ()) + 1);
-                if (volume > 20000) { p.sendMessage("§cМаксимум 20000 блоков"); return true; }
-                pl.data.set("mine.a", l1);
-                set("mine.b", l2);
-                refill();
-                p.sendMessage("§aШахта создана, обновляется каждые 5 минут");
+                long size = a.length > 0 ? SkyForge.num(a[0]) : 10;
+                if (!admin || size < 2 || size > 30) { p.sendMessage("§cАдмин: /setmani <размер от 2 до 30>"); return true; }
+                var dir = p.getLocation().getDirection().setY(0).normalize().multiply(2);
+                createMine(p, p.getLocation().add(dir).getBlock(), (int) size);
+                p.sendMessage("§aШахта " + size + "x" + size + " создана");
+            }
+            case "delmine" -> {
+                for (String id : keys("mines")) {
+                    if (!inside(id, p.getLocation().getBlock(), 3)) continue;
+                    if (!admin && !p.getUniqueId().toString().equals(pl.data.getString("mines." + id + ".owner"))) continue;
+                    set("mines." + id, null);
+                    p.sendMessage("§aШахта отключена, блоки остались");
+                    return true;
+                }
+                p.sendMessage("§cВстань рядом со своей шахтой");
             }
             default -> { return false; }
         }
@@ -95,29 +118,62 @@ class Features implements Listener {
         }
     }
 
-    // Авто-шахта
-    boolean inMine(Block b) {
-        Location a = pl.data.getLocation("mine.a"), c = pl.data.getLocation("mine.b");
-        return a != null && c != null && b.getWorld().equals(a.getWorld())
-            && between(b.getX(), a.getBlockX(), c.getBlockX()) && between(b.getY(), a.getBlockY(), c.getBlockY()) && between(b.getZ(), a.getBlockZ(), c.getBlockZ());
+    // Авто-шахты: 5 блоков в высоту
+    private void createMine(Player p, Block start, int size) {
+        String k = "mines." + System.currentTimeMillis() + ".";
+        pl.data.set(k + "owner", p.getUniqueId().toString());
+        pl.data.set(k + "a", start.getLocation());
+        set(k + "b", start.getRelative(size - 1, 4, size - 1).getLocation());
+        refill();
     }
-    private static boolean between(int v, int a, int b) { return v >= Math.min(a, b) && v <= Math.max(a, b); }
+    private boolean inside(String id, Block x, int extra) {
+        Location a = pl.data.getLocation("mines." + id + ".a"), b = pl.data.getLocation("mines." + id + ".b");
+        return a != null && b != null && x.getWorld().equals(a.getWorld())
+            && x.getX() >= a.getBlockX() - extra && x.getX() <= b.getBlockX() + extra
+            && x.getY() >= a.getBlockY() - extra && x.getY() <= b.getBlockY() + extra
+            && x.getZ() >= a.getBlockZ() - extra && x.getZ() <= b.getBlockZ() + extra;
+    }
+    boolean inMine(Block x) { return keys("mines").stream().anyMatch(id -> inside(id, x, 0)); }
     private void refill() {
-        Location a = pl.data.getLocation("mine.a"), b = pl.data.getLocation("mine.b");
-        if (a == null || b == null) return;
-        World w = a.getWorld();
-        int top = Math.max(a.getBlockY(), b.getBlockY());
-        for (Player p : w.getPlayers())
-            if (inMine(p.getLocation().getBlock())) p.teleport(new Location(w, p.getLocation().getX(), top + 1, p.getLocation().getZ()));
         var r = ThreadLocalRandom.current();
-        for (int x = Math.min(a.getBlockX(), b.getBlockX()); x <= Math.max(a.getBlockX(), b.getBlockX()); x++)
-            for (int y = Math.min(a.getBlockY(), b.getBlockY()); y <= top; y++)
-                for (int z = Math.min(a.getBlockZ(), b.getBlockZ()); z <= Math.max(a.getBlockZ(), b.getBlockZ()); z++) {
-                    int n = r.nextInt(100);
-                    Material m = n < 60 ? Material.STONE : n < 75 ? Material.COAL_ORE : n < 87 ? Material.IRON_ORE
-                        : n < 94 ? Material.GOLD_ORE : n < 98 ? Material.DIAMOND_ORE : Material.EMERALD_ORE;
-                    w.getBlockAt(x, y, z).setType(m, false);
-                }
+        for (String id : keys("mines")) {
+            Location a = pl.data.getLocation("mines." + id + ".a"), b = pl.data.getLocation("mines." + id + ".b");
+            if (a == null || b == null) continue;
+            World w = a.getWorld();
+            for (Player p : w.getPlayers())
+                if (inside(id, p.getLocation().getBlock(), 0))
+                    p.teleport(new Location(w, p.getLocation().getX(), b.getBlockY() + 1, p.getLocation().getZ()));
+            for (int x = a.getBlockX(); x <= b.getBlockX(); x++)
+                for (int y = a.getBlockY(); y <= b.getBlockY(); y++)
+                    for (int z = a.getBlockZ(); z <= b.getBlockZ(); z++) {
+                        int n = r.nextInt(100);
+                        Material m = n < 60 ? Material.STONE : n < 75 ? Material.COAL_ORE : n < 87 ? Material.IRON_ORE
+                            : n < 94 ? Material.GOLD_ORE : n < 98 ? Material.DIAMOND_ORE : Material.EMERALD_ORE;
+                        w.getBlockAt(x, y, z).setType(m, false);
+                    }
+        }
+    }
+    // купленная шахта ставится только в пустое место, чтобы не ломать чужие постройки
+    @EventHandler public void placeMine(PlayerInteractEvent e) {
+        if (e.getItem() == null || !pl.idOf(e.getItem()).equals("minekit")) return;
+        e.setCancelled(true);
+        if (e.getAction() != org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK) return;
+        Player p = e.getPlayer();
+        Block start = e.getClickedBlock().getRelative(0, 1, 0);
+        if (keys("mines").stream().anyMatch(id -> p.getUniqueId().toString().equals(pl.data.getString("mines." + id + ".owner")))) {
+            p.sendMessage("§cУ тебя уже есть шахта: /delmine");
+            return;
+        }
+        for (int x = 0; x < 10; x++) for (int y = 0; y < 5; y++) for (int z = 0; z < 10; z++) {
+            Block b = start.getRelative(x, y, z);
+            if (!b.getType().isAir() || pl.extras.regionAt(b.getLocation()) != null && !pl.extras.canBuild(p, b) || inMine(b)) {
+                p.sendMessage("§cНужно пустое место 10x10x5 вне чужих регионов");
+                return;
+            }
+        }
+        e.getItem().setAmount(e.getItem().getAmount() - 1);
+        createMine(p, start, 10);
+        p.sendMessage("§aТвоя авто-шахта готова");
     }
 
     // Бой и перезарядки

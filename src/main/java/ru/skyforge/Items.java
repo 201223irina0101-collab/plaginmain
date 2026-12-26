@@ -17,8 +17,8 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
 class Items implements Listener {
-    static final String[] SALE = {"blade", "immortal", "vampire", "dragonblood", "immpotion", "drill", "fortune", "axe", "shovel", "rod"};
-    private static final long[] COST = {150, 250, 250, 30, 30, 150, 100, 60, 80, 60};
+    static final String[] SALE = {"blade", "immortal", "vampire", "dragonblood", "immpotion", "drill", "fortune", "axe", "shovel", "rod", "elytra", "destroyer", "minekit"};
+    private static final long[] COST = {150, 250, 250, 30, 30, 150, 100, 60, 80, 60, 200, 200, 200};
     private final SkyForge pl;
     private final NamespacedKey usesKey;
 
@@ -60,6 +60,16 @@ class Items implements Listener {
                 i = base(id, Material.FISHING_ROD, "§3Удача рыбака");
                 ench(i, Enchantment.LUCK_OF_THE_SEA, 5, Enchantment.LURE, 3, Enchantment.UNBREAKING, 3, Enchantment.MENDING, 1);
             }
+            case "elytra" -> {
+                i = base(id, Material.ELYTRA, "§bЭлитры SkyForge");
+                ench(i, Enchantment.PROTECTION, 4, Enchantment.UNBREAKING, 3, Enchantment.MENDING, 1);
+            }
+            case "destroyer" -> {
+                i = base(id, Material.NETHERITE_SWORD, "§4Меч «Разрушитель»");
+                ench(i, Enchantment.SHARPNESS, 10, Enchantment.FIRE_ASPECT, 2, Enchantment.LOOTING, 5,
+                    Enchantment.SWEEPING_EDGE, 3, Enchantment.UNBREAKING, 5, Enchantment.MENDING, 1);
+            }
+            case "minekit" -> i = base(id, Material.IRON_BLOCK, "§6Авто-шахта 10x10", "§7ПКМ по земле на свободном месте");
             case "immortal" -> {
                 i = base(id, Material.NETHER_STAR, "§dШар бессмертия", "§7В левой руке: +10 HP, +3 брони, +2 урона", "§7Авто-тотем: 3 раза");
                 ItemMeta m = i.getItemMeta();

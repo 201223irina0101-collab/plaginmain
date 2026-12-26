@@ -71,3 +71,6 @@ commands:
   deltop: {}
   setmine: {}
   setmani: {}
+  holo: {}
+  delholo: {}
+  delmine: {}
